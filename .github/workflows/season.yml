@@ -1,0 +1,115 @@
+name: Build season launcher
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v3.0.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Add seasonal effect
+        run: |
+          D=launcher/app/src/main/java/com/gathin/tvhome
+          cat > $D/SeasonView.java <<'JAVA'
+          package com.gathin.tvhome;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.view.View;
+          import java.util.Calendar;
+          import java.util.Random;
+
+          /** Slow particles by Iranian season: snow, green leaves, warm sparks, autumn leaves. */
+          final class SeasonView extends View {
+              private static final int COUNT = 45;
+              private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Random random = new Random();
+              private final float[] x = new float[COUNT], y = new float[COUNT], size = new float[COUNT], phase = new float[COUNT];
+              private int season;
+              private long last, checked;
+
+              SeasonView(Context context) {
+                  super(context);
+                  for (int i = 0; i < COUNT; i++) {
+                      x[i] = random.nextFloat();
+                      y[i] = random.nextFloat();
+                      size[i] = 0.5f + random.nextFloat();
+                      phase[i] = random.nextFloat() * 6.28f;
+                  }
+              }
+
+              /** 0 spring, 1 summer, 2 autumn, 3 winter. */
+              private static int currentSeason() {
+                  Calendar c = Calendar.getInstance();
+                  int d = (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
+                  if (d >= 321 && d < 622) return 0;
+                  if (d >= 622 && d < 923) return 1;
+                  if (d >= 923 && d < 1222) return 2;
+                  return 3;
+              }
+
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  long now = System.currentTimeMillis();
+                  if (now - checked > 60000 || now < checked) {
+                      season = currentSeason();
+                      checked = now;
+                  }
+                  float dt = Math.max(0f, Math.min(0.1f, (now - last) / 1000f));
+                  last = now;
+                  float w = getWidth(), h = getHeight(), unit = h / 1080f;
+                  for (int i = 0; i < COUNT; i++) {
+                      phase[i] += dt;
+                      float speed = (season == 1 ? -0.025f : 0.04f) * (0.5f + size[i] / 2f);
+                      y[i] += speed * dt;
+                      if (y[i] > 1.05f || y[i] < -0.05f) {
+                          y[i] = speed > 0 ? -0.05f : 1.05f;
+                          x[i] = random.nextFloat();
+                      }
+                      float px = x[i] * w + (float) Math.sin(phase[i] * 0.8f) * 30f * unit;
+                      float py = y[i] * h;
+                      float r = size[i] * unit;
+                      if (season == 3) {
+                          paint.setColor(0xCCFFFFFF);
+                          canvas.drawCircle(px, py, 4f * r, paint);
+                      } else if (season == 1) {
+                          paint.setColor(0x44FF8A30);
+                          canvas.drawCircle(px, py, 8f * r, paint);
+                          paint.setColor(0xDDFFC860);
+                          canvas.drawCircle(px, py, 3f * r, paint);
+                      } else {
+                          paint.setColor(season == 0 ? (i % 2 == 0 ? 0xCC7BC850 : 0xCCA8E070)
+                                  : (i % 2 == 0 ? 0xDDE07820 : 0xDDC04820));
+                          canvas.save();
+                          canvas.rotate((float) Math.sin(phase[i]) * 60f, px, py);
+                          canvas.drawOval(px - 11f * r, py - 5f * r, px + 11f * r, py + 5f * r, paint);
+                          canvas.restore();
+                      }
+                  }
+                  // About 30 frames a second, and only while the launcher is in front.
+                  if (hasWindowFocus() && isShown()) postInvalidateDelayed(33);
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) invalidate();
+              }
+          }
+          JAVA
+          sed -i '/setContentView(R.layout.activity_main);/a android.view.ViewGroup seasonRoot = findViewById(R.id.root); seasonRoot.addView(new SeasonView(this), seasonRoot.indexOfChild(findViewById(R.id.heroScrim)), new android.view.ViewGroup.LayoutParams(-1, -1));' $D/MainActivity.java
+          grep -q 'new SeasonView' $D/MainActivity.java
+      - name: Build
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -q --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvhome-season-apk
+          path: launcher/app/build/outputs/apk/release/app-release.apk
