@@ -9,10 +9,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: name only
+      - name: my changes
         run: |
-          sed -i 's|\(<string name="greeting_with_name"[^>]*>\)[^<]*|\1%2$s|' launcher/app/src/main/res/values*/*.xml
-          grep -r 'greeting_with_name' launcher/app/src/main/res/values/
+          R=launcher/app/src/main/res
+          sed -i 's|\(<string name="greeting_with_name"[^>]*>\)[^<]*|\1%2$s|' $R/values*/*.xml
+          sed -i 's|#A6FFFFFF|#66FFFFFF|' $R/layout*/activity_main.xml
+          sed -i 's|android:textSize="13sp"|android:textSize="11sp"|; s|android:textSize="14sp"|android:textSize="12sp"|' $R/layout/item_app.xml
       - run: sh ./gradlew --no-daemon assembleRelease
         working-directory: launcher
       - uses: actions/upload-artifact@v4
