@@ -9,6 +9,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: name only
+        run: |
+          sed -i 's|\(<string name="greeting_with_name"[^>]*>\)[^<]*|\1%2$s|' launcher/app/src/main/res/values*/*.xml
+          grep -r 'greeting_with_name' launcher/app/src/main/res/values/
       - run: sh ./gradlew --no-daemon assembleRelease
         working-directory: launcher
       - uses: actions/upload-artifact@v4
